@@ -33,7 +33,7 @@
     activeStroke: null,
     grabbedStroke: null,
     grabLast: { x: 0, y: 0 },
-    cellSize: densitySlider ? Number(densitySlider.value) : 8,
+    cellSize: densitySlider ? Number(densitySlider.value) : 5,
     dpr: Math.min(window.devicePixelRatio || 1, 2),
     width: window.innerWidth,
     height: window.innerHeight,
