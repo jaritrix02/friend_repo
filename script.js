@@ -31,6 +31,8 @@
     sparkles: [],          // Cursor trail sparkles
     floatingStrokes: [],   // Slow-motion upward floating handwritten strokes
     activeStroke: null,
+    grabbedStroke: null,
+    grabLast: { x: 0, y: 0 },
     cellSize: Number(densitySlider.value) || 8,
     dpr: Math.min(window.devicePixelRatio || 1, 2),
     width: window.innerWidth,
@@ -111,15 +113,15 @@
     sampleCtx.fillStyle = "#000000";
     sampleCtx.fillRect(0, 0, cols, rows);
 
-    // Cover full viewport width & height while keeping upper face framed
+    // Fit full portrait cleanly without cropping forehead; apply soft edge vignette so there are no hard box edges
     const srcW = state.source.videoWidth || state.source.naturalWidth || state.source.width;
     const srcH = state.source.videoHeight || state.source.naturalHeight || state.source.height;
     if (!srcW || !srcH) return;
-    const scale = Math.max(cols / srcW, rows / srcH);
+    const scale = Math.min(cols / srcW, rows / srcH) * 1.02;
     const drawW = srcW * scale;
     const drawH = srcH * scale;
     const offsetX = (cols - drawW) * 0.5;
-    const offsetY = drawH > rows ? (rows - drawH) * 0.22 : (rows - drawH) * 0.5;
+    const offsetY = (rows - drawH) * 0.5;
 
     state.gridMeta = { cols, rows, offsetX, offsetY, drawW, drawH };
     sampleCtx.drawImage(state.source, offsetX, offsetY, drawW, drawH);
@@ -136,12 +138,25 @@
     const gridOffsetX = (state.width - cols * step) / 2;
     const gridOffsetY = (state.height - rows * step) / 2;
 
+    const imgCenterX = offsetX + drawW * 0.5;
+    const imgCenterY = offsetY + drawH * 0.46;
+    const halfW = Math.max(1, drawW * 0.48);
+    const halfH = Math.max(1, drawH * 0.50);
+
     const cells = [];
     for (let r = 0; r < rows; r++) {
       for (let c = 0; c < cols; c++) {
+        // Soft elliptical vignette fade so outer edges melt into black (no rectangular box)
+        const vx = (c - imgCenterX) / halfW;
+        const vy = (r - imgCenterY) / halfH;
+        const vDist = Math.hypot(vx, vy);
+        const vignette = state.camStream
+          ? 1
+          : Math.max(0, Math.min(1, 1 - Math.pow(Math.max(0, (vDist - 0.52) / 0.48), 1.8)));
+
         const idx = (r * cols + c) * 4;
-        const lum = computeLuminance(data, idx);
-        if (lum < 0.03 && !state.camStream) continue; // Keep pure black areas clean for static/dynamic portraits
+        const lum = computeLuminance(data, idx) * vignette;
+        if (lum < 0.03 && !state.camStream) continue;
 
         const dist = Math.hypot(c - focusX, r - focusY) / maxDist;
         const n = hash2D(c, r);
@@ -151,6 +166,7 @@
           col: c,
           row: r,
           lum,
+          vignette,
           r: data[idx],
           g: data[idx + 1],
           b: data[idx + 2],
@@ -174,7 +190,7 @@
     for (let i = 0; i < state.cells.length; i++) {
       const cell = state.cells[i];
       const idx = (cell.row * cols + cell.col) * 4;
-      cell.lum = computeLuminance(data, idx);
+      cell.lum = computeLuminance(data, idx) * cell.vignette;
       cell.r = data[idx];
       cell.g = data[idx + 1];
       cell.b = data[idx + 2];
@@ -386,15 +402,20 @@
       }
       for (let i = state.floatingStrokes.length - 1; i >= 0; i--) {
         const st = state.floatingStrokes[i];
-        st.offsetY -= st.vy;
-        st.life -= 0.0022; // Slow-motion upward drift & dreamy fade
+        const swayX = st.grabbed ? 0 : Math.sin(t * 1.1 + st.phase) * 4;
+        if (!st.grabbed) {
+          st.offsetX += st.vx;
+          st.offsetY += st.vy;
+          st.vx *= 0.95;
+          st.vy += (-0.45 - st.vy) * 0.04;
+          st.life -= st.flung ? 0.012 : 0.0022;
+        }
         if (st.life <= 0) {
           state.floatingStrokes.splice(i, 1);
           continue;
         }
-        const swayX = Math.sin(t * 1.1 + st.phase) * 4;
         const alpha = Math.min(1, st.life * 1.35);
-        drawSmoothStroke(st.points, swayX, st.offsetY, alpha);
+        drawSmoothStroke(st.points, st.offsetX + swayX, st.offsetY, alpha);
       }
       ctx.restore();
     }
@@ -430,14 +451,41 @@
   // Event listeners
   window.addEventListener("resize", resizeCanvas);
 
+  function findStrokeAt(x, y) {
+    const hitRadius = 22;
+    for (let i = state.floatingStrokes.length - 1; i >= 0; i--) {
+      const st = state.floatingStrokes[i];
+      for (let j = 0; j < st.points.length; j++) {
+        const px = st.points[j].x + st.offsetX;
+        const py = st.points[j].y + st.offsetY;
+        if (Math.hypot(x - px, y - py) <= hitRadius) {
+          return st;
+        }
+      }
+    }
+    return null;
+  }
+
   function finishStroke() {
+    if (state.grabbedStroke) {
+      const st = state.grabbedStroke;
+      st.grabbed = false;
+      const speed = Math.hypot(st.vx, st.vy);
+      st.flung = speed > 6;
+      state.grabbedStroke = null;
+      canvas.style.cursor = "default";
+    }
     if (!state.activeStroke) return;
     if (state.activeStroke.points.length >= 2) {
       state.floatingStrokes.push({
         points: state.activeStroke.points,
-        vy: 0.45,
+        vx: 0,
+        vy: -0.45,
+        offsetX: 0,
         offsetY: 0,
         life: 1,
+        grabbed: false,
+        flung: false,
         phase: Math.random() * Math.PI * 2
       });
     }
@@ -446,6 +494,17 @@
 
   canvas.addEventListener("pointerdown", (e) => {
     if (e.button !== 0 && e.pointerType === "mouse") return;
+    const hit = findStrokeAt(e.clientX, e.clientY);
+    if (hit) {
+      state.grabbedStroke = hit;
+      hit.grabbed = true;
+      hit.vx = 0;
+      hit.vy = 0;
+      hit.life = Math.max(hit.life, 0.9);
+      state.grabLast = { x: e.clientX, y: e.clientY };
+      canvas.style.cursor = "grabbing";
+      return;
+    }
     state.activeStroke = {
       points: [{ x: e.clientX, y: e.clientY }]
     };
@@ -460,12 +519,25 @@
     state.pointer.y = e.clientY;
     state.pointer.active = true;
 
+    if (state.grabbedStroke) {
+      const dx = e.clientX - state.grabLast.x;
+      const dy = e.clientY - state.grabLast.y;
+      state.grabbedStroke.offsetX += dx;
+      state.grabbedStroke.offsetY += dy;
+      state.grabbedStroke.vx = dx * 0.7;
+      state.grabbedStroke.vy = dy * 0.7;
+      state.grabLast = { x: e.clientX, y: e.clientY };
+      return;
+    }
+
     if (state.activeStroke) {
       const pts = state.activeStroke.points;
       const last = pts[pts.length - 1];
       if (!last || Math.hypot(e.clientX - last.x, e.clientY - last.y) >= 2) {
         pts.push({ x: e.clientX, y: e.clientY });
       }
+    } else {
+      canvas.style.cursor = findStrokeAt(e.clientX, e.clientY) ? "grab" : "default";
     }
 
     const now = performance.now();
