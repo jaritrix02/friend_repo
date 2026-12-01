@@ -29,6 +29,8 @@
     cells: [],             // Precomputed grid cells { x, y, lum, r, g, b, dist, noise }
     hearts: [],            // Subtle floating heart particles
     sparkles: [],          // Cursor trail sparkles
+    floatingStrokes: [],   // Slow-motion upward floating handwritten strokes
+    activeStroke: null,
     cellSize: Number(densitySlider.value) || 8,
     dpr: Math.min(window.devicePixelRatio || 1, 2),
     width: window.innerWidth,
@@ -354,6 +356,49 @@
     }
 
     ctx.restore();
+
+    // Draw smooth glowing freehand stroke helper
+    function drawSmoothStroke(points, offsetX, offsetY, alpha) {
+      if (points.length < 2) return;
+      ctx.beginPath();
+      ctx.moveTo(points[0].x + offsetX, points[0].y + offsetY);
+      for (let j = 1; j < points.length - 1; j++) {
+        const midX = (points[j].x + points[j + 1].x) * 0.5 + offsetX;
+        const midY = (points[j].y + points[j + 1].y) * 0.5 + offsetY;
+        ctx.quadraticCurveTo(points[j].x + offsetX, points[j].y + offsetY, midX, midY);
+      }
+      const last = points[points.length - 1];
+      ctx.lineTo(last.x + offsetX, last.y + offsetY);
+      ctx.strokeStyle = `rgba(255, 236, 244, ${alpha})`;
+      ctx.shadowColor = `rgba(255, 170, 205, ${alpha * 0.8})`;
+      ctx.shadowBlur = 12;
+      ctx.lineWidth = 3.2;
+      ctx.lineCap = "round";
+      ctx.lineJoin = "round";
+      ctx.stroke();
+    }
+
+    // Render active mouse-drag handwriting + slow-motion upward floating strokes
+    if (state.activeStroke || state.floatingStrokes.length > 0) {
+      ctx.save();
+      if (state.activeStroke) {
+        drawSmoothStroke(state.activeStroke.points, 0, 0, 0.96);
+      }
+      for (let i = state.floatingStrokes.length - 1; i >= 0; i--) {
+        const st = state.floatingStrokes[i];
+        st.offsetY -= st.vy;
+        st.life -= 0.0022; // Slow-motion upward drift & dreamy fade
+        if (st.life <= 0) {
+          state.floatingStrokes.splice(i, 1);
+          continue;
+        }
+        const swayX = Math.sin(t * 1.1 + st.phase) * 4;
+        const alpha = Math.min(1, st.life * 1.35);
+        drawSmoothStroke(st.points, swayX, st.offsetY, alpha);
+      }
+      ctx.restore();
+    }
+
     requestAnimationFrame(render);
   }
 
@@ -385,11 +430,43 @@
   // Event listeners
   window.addEventListener("resize", resizeCanvas);
 
+  function finishStroke() {
+    if (!state.activeStroke) return;
+    if (state.activeStroke.points.length >= 2) {
+      state.floatingStrokes.push({
+        points: state.activeStroke.points,
+        vy: 0.45,
+        offsetY: 0,
+        life: 1,
+        phase: Math.random() * Math.PI * 2
+      });
+    }
+    state.activeStroke = null;
+  }
+
+  canvas.addEventListener("pointerdown", (e) => {
+    if (e.button !== 0 && e.pointerType === "mouse") return;
+    state.activeStroke = {
+      points: [{ x: e.clientX, y: e.clientY }]
+    };
+  });
+
+  window.addEventListener("pointerup", finishStroke);
+  window.addEventListener("pointercancel", finishStroke);
+
   window.addEventListener("pointermove", (e) => {
     const moved = Math.hypot(e.clientX - state.pointer.x, e.clientY - state.pointer.y);
     state.pointer.x = e.clientX;
     state.pointer.y = e.clientY;
     state.pointer.active = true;
+
+    if (state.activeStroke) {
+      const pts = state.activeStroke.points;
+      const last = pts[pts.length - 1];
+      if (!last || Math.hypot(e.clientX - last.x, e.clientY - last.y) >= 2) {
+        pts.push({ x: e.clientX, y: e.clientY });
+      }
+    }
 
     const now = performance.now();
     // Blink smoothly when cursor moves
