@@ -111,15 +111,15 @@
     sampleCtx.fillStyle = "#000000";
     sampleCtx.fillRect(0, 0, cols, rows);
 
-    // Fit source image/canvas/video centered with aspect ratio preserved
+    // Cover full viewport width & height while keeping upper face framed
     const srcW = state.source.videoWidth || state.source.naturalWidth || state.source.width;
     const srcH = state.source.videoHeight || state.source.naturalHeight || state.source.height;
     if (!srcW || !srcH) return;
-    const scale = Math.min(cols / srcW, rows / srcH) * 0.92;
+    const scale = Math.max(cols / srcW, rows / srcH);
     const drawW = srcW * scale;
     const drawH = srcH * scale;
-    const offsetX = (cols - drawW) / 2;
-    const offsetY = (rows - drawH) / 2;
+    const offsetX = (cols - drawW) * 0.5;
+    const offsetY = drawH > rows ? (rows - drawH) * 0.22 : (rows - drawH) * 0.5;
 
     state.gridMeta = { cols, rows, offsetX, offsetY, drawW, drawH };
     sampleCtx.drawImage(state.source, offsetX, offsetY, drawW, drawH);
