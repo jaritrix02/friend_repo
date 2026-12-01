@@ -11,7 +11,7 @@
   const densitySlider = document.getElementById("densitySlider");
   const loveQuoteEl = document.getElementById("loveQuote");
 
-  const THEMES = ["Rose", "Color", "Neon"];
+  const THEMES = ["Color", "Rose", "Neon"];
 
   const LOVE_QUOTES = [
     "Every pixel of light still finds you.",
@@ -33,7 +33,7 @@
     activeStroke: null,
     grabbedStroke: null,
     grabLast: { x: 0, y: 0 },
-    cellSize: Number(densitySlider.value) || 8,
+    cellSize: densitySlider ? Number(densitySlider.value) : 8,
     dpr: Math.min(window.devicePixelRatio || 1, 2),
     width: window.innerWidth,
     height: window.innerHeight,

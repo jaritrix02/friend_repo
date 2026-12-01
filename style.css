@@ -65,18 +65,21 @@ body {
 
 .controls {
   position: fixed;
-  bottom: 20px;
+  bottom: 18px;
   left: 50%;
   transform: translateX(-50%);
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 10px;
+  justify-content: center;
+  gap: 8px;
+  max-width: calc(100vw - 24px);
   padding: 8px 14px;
   border-radius: 999px;
   background: rgba(15, 15, 15, 0.72);
   border: 1px solid rgba(255, 255, 255, 0.14);
   backdrop-filter: blur(10px);
-  opacity: 0.25;
+  opacity: 0.45;
   transition: opacity 0.25s ease, transform 0.25s ease;
   z-index: 10;
 }
@@ -84,6 +87,20 @@ body {
 .controls:hover,
 .controls:focus-within {
   opacity: 1;
+}
+
+@media (max-width: 600px) {
+  .controls {
+    bottom: 12px;
+    border-radius: 20px;
+    padding: 8px 10px;
+    opacity: 0.85;
+  }
+
+  .love-caption {
+    bottom: 92px;
+    width: calc(100vw - 24px);
+  }
 }
 
 .btn {
@@ -103,21 +120,6 @@ body {
 .btn:hover {
   background: rgba(255, 255, 255, 0.18);
   border-color: rgba(255, 255, 255, 0.35);
-}
-
-.slider-wrap {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 11px;
-  color: rgba(255, 255, 255, 0.75);
-  padding-left: 4px;
-}
-
-.slider-wrap input[type="range"] {
-  width: 72px;
-  accent-color: #ffffff;
-  cursor: pointer;
 }
 
 .drop-hint {
